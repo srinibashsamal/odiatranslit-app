@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -12,6 +10,8 @@ from app_constants import (
     GITHUB_URL,
     ODIA_TO_ROMAN,
     PACKAGE_NAME,
+    RRA_DICTIONARY,
+    RRA_STYLE_FILE_LABELS,
     SCHEME_LABELS,
     TOOL_URL,
 )
@@ -37,7 +37,10 @@ def build_download_file(
     direction: str,
     scheme: str,
     reversible: bool = False,
+    rra_style: str = RRA_DICTIONARY,
+    capitalize: bool = False,
 ) -> tuple[str, str]:
+
     converted_at = datetime.now(IST_TIMEZONE)
     filename = f"odia-transliteration_{converted_at.strftime('%Y%m%d_%H%M%S')}.txt"
     title = "Odia Transliterate - Conversion Record"
@@ -52,6 +55,12 @@ def build_download_file(
         ("Tool", TOOL_URL),
         ("Source", GITHUB_URL),
     ]
+    if scheme == "PRAHARAJA" and direction == ODIA_TO_ROMAN:
+        metadata[3:3] = [
+            ("ଡ଼ / ଢ଼ style", RRA_STYLE_FILE_LABELS[rra_style]),
+            ("Capitalise", "Yes" if capitalize else "No"),
+        ]
+
     label_width = max(len(label) for label, _ in metadata) + 2
     metadata_block = "\n".join(
         f"{label:<{label_width}}: {value}" for label, value in metadata
@@ -63,6 +72,7 @@ def build_download_file(
         f"OUTPUT\n------\n{converted_text}\n\n\n\n"
         f"DETAILS\n-------\n{metadata_block}\n"
     )
+
     return filename, body
 
 
@@ -72,11 +82,25 @@ def transliterate_text(
     direction: str,
     scheme: str,
     reversible: bool = False,
+    rra_style: str = RRA_DICTIONARY,
+    capitalize: bool = False,
 ) -> str:
     if not source_text.strip():
         return ""
+
     if direction == ODIA_TO_ROMAN:
-        return to_roman(source_text, scheme=scheme, reversible=reversible)
+        if scheme != "PRAHARAJA":
+            # The library rejects PRAHARAJA-only options for other schemes.
+            return to_roman(source_text, scheme=scheme, reversible=reversible)
+
+        return to_roman(
+            source_text,
+            scheme=scheme,
+            reversible=reversible and rra_style == RRA_DICTIONARY,
+            rra_style=rra_style,
+            capitalize=capitalize,
+        )
+
     return from_roman(source_text, scheme=scheme)
 
 
@@ -89,6 +113,7 @@ def _continues_grapheme(char: str, prev_char: str) -> bool:
         return True
     if prev_char == _ZWJ and unicodedata.category(char).startswith("S"):
         return True
+
     return prev_char == "\r" and char == "\n"
 
 

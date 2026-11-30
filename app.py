@@ -24,6 +24,8 @@ from app_constants import (
     REVERSIBLE_SCHEMES,
     ROMAN_EXAMPLES,
     ROMAN_TO_ODIA,
+    RRA_DICTIONARY,
+    RRA_STYLES,
     SCHEME_LABELS,
     SUPPORTED_LANGUAGES,
     TRANSLITERATION_SCHEMES,
@@ -53,6 +55,8 @@ def initialize_session_state() -> None:
         "source": "",
         "source_revision": 0,
         "reversible_pref": False,
+        "rra_style_pref": RRA_DICTIONARY,
+        "capitalize_pref": False,
         "example_pick": None,
         "swap_error": None,
         "scheme_hint": False,
@@ -117,6 +121,13 @@ def on_source_edit() -> None:
         st.session_state.source_revision += 1
 
 
+def praharaja_options() -> tuple[str, bool]:
+    """Return the saved ଡ଼ style and capitalisation for PRAHARAJA."""
+    rra_style = st.session_state.get("rra_style", st.session_state.rra_style_pref)
+    capitalize = st.session_state.get("capitalize", st.session_state.capitalize_pref)
+    return str(rra_style), bool(capitalize)
+
+
 def swap_direction() -> None:
     input_state = st.session_state.get(LIVE_IP) or {}
     if input_state.get("pending", False):
@@ -127,18 +138,21 @@ def swap_direction() -> None:
             "reversible", st.session_state.get("reversible_pref", False)
         )
     )
+    rra_style, capitalize = praharaja_options()
     use_reversible = (
         saved_reversible
         and st.session_state.direction == ODIA_TO_ROMAN
         and st.session_state.scheme in REVERSIBLE_SCHEMES
+        and rra_style == RRA_DICTIONARY
     )
-
     try:
         converted_text = transliterate_text(
             st.session_state.source,
             st.session_state.direction,
             st.session_state.scheme,
             use_reversible,
+            rra_style,
+            capitalize,
         )
     except Exception as exc:  # noqa: BLE001
         st.session_state.swap_error = (
@@ -205,7 +219,39 @@ def render_sidebar(labels: dict[str, str]) -> None:
         )
 
 
-def render_controls(labels: dict[str, str]) -> tuple[str, str, bool]:
+def render_praharaja_options(labels: dict[str, str]) -> tuple[str, bool]:
+    # Restore earlier choices, since Streamlit drops widget state when hidden.
+    if "rra_style" not in st.session_state:
+        st.session_state.rra_style = st.session_state.rra_style_pref
+    if "capitalize" not in st.session_state:
+        st.session_state.capitalize = st.session_state.capitalize_pref
+
+    style_col, capitalize_col = st.columns(2, vertical_alignment="bottom")
+    with style_col:
+        rra_style = st.radio(
+            labels["rra_style"],
+            RRA_STYLES,
+            format_func=lambda style: labels[f"rra_{style}"],
+            key="rra_style",
+            horizontal=True,
+            help=labels["rra_style_help"],
+            on_change=lambda: st.session_state.update(
+                rra_style_pref=st.session_state.rra_style
+            ),
+        )
+    with capitalize_col:
+        capitalize = st.toggle(
+            labels["capitalize"],
+            key="capitalize",
+            help=labels["capitalize_help"],
+            on_change=lambda: st.session_state.update(
+                capitalize_pref=st.session_state.capitalize
+            ),
+        )
+    return rra_style, capitalize
+
+
+def render_controls(labels: dict[str, str]) -> tuple[str, str, bool, str, bool]:
     dir_col, scheme_col, example_col = st.columns(3)
 
     with dir_col:
@@ -256,8 +302,16 @@ def render_controls(labels: dict[str, str]) -> tuple[str, str, bool]:
     ):
         st.info(labels["odia_in_roman_hint"], icon=":material/info:")
 
+    rra_style, capitalize = RRA_DICTIONARY, False
+    if direction == ODIA_TO_ROMAN and scheme == "PRAHARAJA":
+        rra_style, capitalize = render_praharaja_options(labels)
+
     reversible = False
-    if direction == ODIA_TO_ROMAN and scheme in REVERSIBLE_SCHEMES:
+    if (
+        direction == ODIA_TO_ROMAN
+        and scheme in REVERSIBLE_SCHEMES
+        and rra_style == RRA_DICTIONARY
+    ):
         # Keep the previous toggle choice when switching away from a reversible scheme.
         if "reversible" not in st.session_state:
             st.session_state.reversible = st.session_state.reversible_pref
@@ -274,8 +328,11 @@ def render_controls(labels: dict[str, str]) -> tuple[str, str, bool]:
             value=bool(st.session_state.reversible_pref),
             disabled=True,
             key="reversible_off",
+            help=(
+                labels["reversible_needs_dictionary"] if scheme == "PRAHARAJA" else None
+            ),
         )
-    return direction, scheme, reversible
+    return direction, scheme, reversible, rra_style, capitalize
 
 
 def render_panels(
@@ -283,6 +340,8 @@ def render_panels(
     direction: str,
     scheme: str,
     reversible: bool,
+    rra_style: str,
+    capitalize: bool,
 ) -> None:
     input_col, output_col = st.columns(2, gap="large")
 
@@ -304,7 +363,9 @@ def render_panels(
 
     conversion_error: str | None = None
     try:
-        converted_text = transliterate_text(source_text, direction, scheme, reversible)
+        converted_text = transliterate_text(
+            source_text, direction, scheme, reversible, rra_style, capitalize
+        )
     except Exception as exc:  # noqa: BLE001
         converted_text = ""
         conversion_error = str(exc).strip() or type(exc).__name__
@@ -364,7 +425,13 @@ def render_panels(
 
     with output_col:
         download_filename, download_body = build_download_file(
-            source_text, converted_text, direction, scheme, reversible
+            source_text,
+            converted_text,
+            direction,
+            scheme,
+            reversible,
+            rra_style,
+            capitalize,
         )
         with st.container(horizontal=True, vertical_alignment="center"):
             st.button(
@@ -431,7 +498,8 @@ def render_help_tabs(labels: dict[str, str]) -> None:
         st.code(
             f"from {PACKAGE_NAME} import to_roman, from_roman\n\n"
             'print(to_roman("ଓଡ଼ିଆ", scheme="ISO15919"))\n'
-            'print(from_roman("namaskAra", scheme="ITRANS"))',
+            'print(from_roman("namaskAra", scheme="ITRANS"))\n'
+            'print(to_roman("ଯମ", scheme="PRAHARAJA", capitalize=True))',
             language="python",
         )
 
@@ -461,8 +529,8 @@ def main() -> None:
     st.title(f"{FAVICON} {labels['title']}")
     st.caption(labels["tagline"])
 
-    direction, scheme, reversible = render_controls(labels)
-    render_panels(labels, direction, scheme, reversible)
+    direction, scheme, reversible, rra_style, capitalize = render_controls(labels)
+    render_panels(labels, direction, scheme, reversible, rra_style, capitalize)
 
     render_scheme_comparison(labels)
     st.divider()

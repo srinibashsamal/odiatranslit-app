@@ -1,7 +1,5 @@
 """Debounced text input and clipboard copy button for Streamlit Components v2."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import Any
 
