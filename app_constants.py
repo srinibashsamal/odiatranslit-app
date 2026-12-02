@@ -483,7 +483,7 @@ CSS = """
 <style>
 .block-container {
     max-width: 1150px;
-    padding-top: 2rem;
+    padding-top: 4.5rem;
     padding-bottom: 3rem;
 }
 
@@ -510,7 +510,7 @@ CSS = """
 /* Mobile layout */
 @media (max-width: 640px) {
     .block-container {
-        padding-top: 1rem;
+        padding-top: 4.5rem;
         padding-left: 1rem;
         padding-right: 1rem;
         padding-bottom: 2rem;
